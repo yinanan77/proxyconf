@@ -127,6 +127,8 @@ def validate(cfg: Config) -> list[Issue]:
         if policy and cfg.groups and policy not in known:
             issues.append(Issue(lineno, "error",
                 f"rule points at policy {policy!r} which is not a defined group"))
+    issues.extend(shadowed_rules(cfg))
+    issues.extend(check_filters("\n".join(cfg.lines)))
     return sorted(issues, key=lambda x: (x.line, x.level))
 
 
@@ -180,3 +182,73 @@ def trace_domain(cfg: Config, domain: str) -> list[tuple[int, str, bool]]:
         if matched:
             break
     return out
+
+
+def shadowed_rules(cfg: Config) -> list[Issue]:
+    """Rules that can never match because an earlier broader rule wins."""
+    issues: list[Issue] = []
+    keywords: list[tuple[int, str]] = []
+    suffixes: list[tuple[int, str]] = []
+    for lineno, rule in cfg.rules:
+        parts = [p.strip() for p in rule.split(",")]
+        if len(parts) < 2:
+            continue
+        rtype, value = parts[0].upper(), parts[1].lower()
+        for kline, kw in keywords:
+            if kw and kw in value:
+                issues.append(Issue(lineno, "warning",
+                    f"shadowed by DOMAIN-KEYWORD,{kw} on line {kline}; this rule never matches"))
+                break
+        if rtype == "DOMAIN-SUFFIX":
+            for sline, suf in suffixes:
+                if value == suf or value.endswith("." + suf):
+                    issues.append(Issue(lineno, "warning",
+                        f"shadowed by DOMAIN-SUFFIX,{suf} on line {sline}"))
+                    break
+            suffixes.append((lineno, value.lstrip(".")))
+        if rtype == "DOMAIN-KEYWORD":
+            keywords.append((lineno, value))
+    return issues
+
+
+def check_filters(text: str) -> list[Issue]:
+    """Validate regexes in Loon [Remote Filter] / Surge filter lines."""
+    issues: list[Issue] = []
+    section = None
+    for i, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        m = re.match(r"^\[(.+)\]$", line)
+        if m:
+            section = m.group(1).strip()
+            continue
+        if section in ("Remote Filter", "Filter") and "FilterKey" in line:
+            for pat in re.findall(r'"([^"]*)"', line):
+                try:
+                    re.compile(pat)
+                except re.error as exc:
+                    issues.append(Issue(i, "error", f"invalid filter regex {pat!r}: {exc}"))
+    return issues
+
+
+def resolve_chain(cfg: Config, text: str, policy: str) -> list[str]:
+    """Follow policy group references: group -> subgroup -> ..."""
+    refs: dict[str, list[str]] = {}
+    section = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        m = re.match(r"^\[(.+)\]$", line)
+        if m:
+            section = m.group(1).strip()
+            continue
+        if section == "Proxy Group" and "=" in line:
+            name, rest = line.split("=", 1)
+            refs[name.strip()] = [p.strip() for p in rest.split(",")[1:]]
+    chain, seen, cur = [policy], {policy}, policy
+    while cur in refs:
+        nxt = next((p for p in refs[cur] if p in refs and p not in seen), None)
+        if not nxt:
+            break
+        chain.append(nxt)
+        seen.add(nxt)
+        cur = nxt
+    return chain

@@ -5,7 +5,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .core import convert_rules, parse, trace_domain, validate
+from .core import convert_rules, parse, resolve_chain, trace_domain, validate
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,8 +36,17 @@ def main(argv: list[str] | None = None) -> int:
               f"{errors} errors, {len(issues) - errors} warnings")
         return 1 if errors else 0
     if args.cmd == "trace":
+        matched = None
         for lineno, rule, hit in trace_domain(cfg, args.domain):
             print(f"{'MATCH' if hit else '  -  '} line {lineno}: {rule}")
+            if hit:
+                matched = rule
+        if matched:
+            parts = [x.strip() for x in matched.split(",")]
+            policy = parts[1] if parts[0].upper() in ("FINAL", "MATCH") else parts[-1]
+            chain = resolve_chain(cfg, text, policy)
+            if len(chain) > 1:
+                print("policy chain: " + " -> ".join(chain))
         return 0
     for line in convert_rules(cfg, args.to):
         print(line)
