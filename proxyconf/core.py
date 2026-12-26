@@ -132,6 +132,7 @@ def validate(cfg: Config) -> list[Issue]:
     issues.extend(extra_checks(cfg, "\n".join(cfg.lines)))
     issues.extend(dns_checks("\n".join(cfg.lines)))
     issues.extend(subscription_hints("\n".join(cfg.lines)))
+    issues.extend(value_checks(cfg))
     return sorted(issues, key=lambda x: (x.line, x.level))
 
 
@@ -416,4 +417,63 @@ def stats(cfg: Config, text: str) -> dict:
         "rule_types": dict(types.most_common()),
         "remote_sources": len(remote_rule_sources(text)),
         "lines": len(cfg.lines),
+    }
+
+
+def value_checks(cfg: Config) -> list[Issue]:
+    """Validate rule values: CIDR syntax, port ranges, regex compilation."""
+    import ipaddress
+    issues: list[Issue] = []
+    for lineno, rule in cfg.rules:
+        parts = [p.strip() for p in rule.split(",")]
+        if len(parts) < 2:
+            continue
+        rtype, value = parts[0].upper(), parts[1]
+        if rtype in ("IP-CIDR", "IP-CIDR6", "SRC-IP-CIDR"):
+            try:
+                ipaddress.ip_network(value, strict=False)
+            except ValueError:
+                issues.append(Issue(lineno, "error", f"invalid CIDR {value!r}"))
+        if rtype in ("DST-PORT", "SRC-PORT"):
+            ok = all(p.isdigit() and 1 <= int(p) <= 65535
+                     for p in value.replace("-", " ").split())
+            if not ok:
+                issues.append(Issue(lineno, "error", f"invalid port {value!r}"))
+        if rtype in ("DOMAIN-REGEX", "URL-REGEX"):
+            try:
+                re.compile(value)
+            except re.error as exc:
+                issues.append(Issue(lineno, "error", f"invalid regex {value!r}: {exc}"))
+    return issues
+
+
+EXPLAIN = {
+    "DOMAIN": "域名完全相等时命中",
+    "DOMAIN-SUFFIX": "域名等于该后缀或以 .该后缀 结尾时命中",
+    "DOMAIN-KEYWORD": "域名包含该关键词时命中（最容易误伤）",
+    "IP-CIDR": "目标 IP 在该网段内命中（需要先解析 DNS）",
+    "GEOIP": "目标 IP 属于该国家/地区时命中",
+    "FINAL": "前面都没命中时的兜底",
+    "MATCH": "前面都没命中时的兜底（Clash 写法）",
+    "RULE-SET": "远程规则集里任意一条命中",
+    "DOMAIN-SET": "远程域名集里任意一条命中",
+}
+
+
+def explain_rule(rule: str) -> str:
+    parts = [p.strip() for p in rule.split(",")]
+    rtype = parts[0].upper() if parts else ""
+    desc = EXPLAIN.get(rtype, "未知规则类型")
+    policy = parts[-1] if len(parts) >= 2 else "?"
+    return f"{rule}\n  -> {desc}，走策略 {policy}"
+
+
+def diff_configs(a: Config, b: Config) -> dict:
+    ra = {r for _n, r in a.rules}
+    rb = {r for _n, r in b.rules}
+    return {
+        "groups_added": sorted(set(b.groups) - set(a.groups)),
+        "groups_removed": sorted(set(a.groups) - set(b.groups)),
+        "rules_added": sorted(rb - ra),
+        "rules_removed": sorted(ra - rb),
     }

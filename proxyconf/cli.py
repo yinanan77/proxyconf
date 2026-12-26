@@ -5,7 +5,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from .core import (autofix, convert_rules, fetch_rules, match_domain_rule, parse,
+from .core import (autofix, convert_rules, diff_configs, explain_rule, fetch_rules,
+                   match_domain_rule, parse,
                    remote_rule_sources, resolve_chain, stats, test_node_filter, trace_domain, validate)
 
 
@@ -21,6 +22,11 @@ def main(argv: list[str] | None = None) -> int:
     p_trace = sub.add_parser("trace", help="trace routing for a domain")
     p_trace.add_argument("file")
     p_trace.add_argument("domain")
+    p_diff = sub.add_parser("diff", help="diff rules/groups of two configs")
+    p_diff.add_argument("file")
+    p_diff.add_argument("other")
+    p_exp = sub.add_parser("explain", help="explain a rule in plain Chinese")
+    p_exp.add_argument("rule")
     p_stats = sub.add_parser("stats", help="config statistics")
     p_stats.add_argument("file")
     p_nodes = sub.add_parser("nodes", help="test a node-name filter regex")
@@ -45,10 +51,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f, file=sys.stderr)
         print(fixed, end="")
         return 0
+    if args.cmd == "explain":
+        print(explain_rule(args.rule))
+        return 0
     cfg = parse(text)
     if cfg.fmt == "unknown":
         print("error: could not detect config format (Loon/Surge/Clash)", file=sys.stderr)
         return 2
+    if args.cmd == "diff":
+        other = parse(Path(args.other).read_text(encoding="utf-8", errors="replace"))
+        import json as _json
+        print(_json.dumps(diff_configs(cfg, other), ensure_ascii=False, indent=2))
+        return 0
     if args.cmd == "stats":
         import json as _json
         print(_json.dumps(stats(cfg, text), ensure_ascii=False, indent=2))
