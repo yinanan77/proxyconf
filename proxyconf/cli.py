@@ -5,7 +5,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .core import (convert_rules, fetch_rules, match_domain_rule, parse,
+from .core import (autofix, convert_rules, fetch_rules, match_domain_rule, parse,
                    remote_rule_sources, resolve_chain, trace_domain, validate)
 
 
@@ -21,11 +21,19 @@ def main(argv: list[str] | None = None) -> int:
     p_trace = sub.add_parser("trace", help="trace routing for a domain")
     p_trace.add_argument("file")
     p_trace.add_argument("domain")
+    p_fix = sub.add_parser("fix", help="auto-fix curly quotes and punycode en-dashes")
+    p_fix.add_argument("file")
     p_trace.add_argument("--fetch-remote", action="store_true",
                          help="also fetch remote rule lists and match against them")
     args = ap.parse_args(argv)
 
     text = Path(args.file).read_text(encoding="utf-8", errors="replace")
+    if args.cmd == "fix":
+        fixed, fixes = autofix(text)
+        for f in fixes:
+            print(f, file=sys.stderr)
+        print(fixed, end="")
+        return 0
     cfg = parse(text)
     if cfg.fmt == "unknown":
         print("error: could not detect config format (Loon/Surge/Clash)", file=sys.stderr)

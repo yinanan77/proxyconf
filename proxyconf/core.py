@@ -304,3 +304,18 @@ def match_domain_rule(rule: str, domain: str) -> bool:
     if rtype == "DOMAIN-KEYWORD":
         return value in domain
     return False
+
+
+def autofix(text: str) -> tuple[str, list[str]]:
+    """Fix the safe, mechanical mistakes: curly quotes and xn en-dash."""
+    fixes: list[str] = []
+    out = text
+    for ch, fix in CURLY.items():
+        if ch in out:
+            fixes.append(f"replaced curly quote {ch!r} with {fix!r} ({out.count(ch)}x)")
+            out = out.replace(ch, fix)
+    bad = "xn" + EN_DASH
+    if bad in out:
+        fixes.append(f"fixed punycode en-dash ({out.count(bad)}x)")
+        out = out.replace(bad, "xn--")
+    return out, fixes
