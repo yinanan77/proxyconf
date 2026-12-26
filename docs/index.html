@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>proxyconf — Loon/Surge/Clash 配置体检</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;line-height:1.6}
+textarea{width:100%;height:220px;font-family:monospace}
+input{font-family:monospace;padding:.4rem}
+button{padding:.5rem 1.2rem;margin:.5rem .5rem .5rem 0;cursor:pointer}
+pre{background:#111;color:#eee;padding:1rem;overflow:auto;border-radius:8px;white-space:pre-wrap}
+.err{color:#ff7b72}.warn{color:#e3b341}.hit{color:#3fb950}
+</style>
+</head>
+<body>
+<h1>proxyconf</h1>
+<p>粘贴你的 Loon / Surge / Clash 配置，检查弯引号、punycode en-dash、重复规则、指向不存在策略组的规则；或输入域名追踪它被哪条规则送去了哪里。全部在浏览器本地运行，配置不会上传。</p>
+<textarea id="cfg" placeholder="[Proxy Group]&#10;Proxy = select,DIRECT&#10;&#10;[Rule]&#10;DOMAIN-KEYWORD,google,Proxy&#10;FINAL,DIRECT"></textarea>
+<div>
+<input id="domain" placeholder="gemini.google.com" size="28">
+<button onclick="check()">体检配置</button>
+<button onclick="trace()">追踪域名</button>
+</div>
+<pre id="out">结果会显示在这里</pre>
+<p><a href="https://github.com/yinanan77/proxyconf">GitHub 仓库</a> · 命令行版：<code>pip install proxyconf</code></p>
+<script>
+function parse(text){
+  const lines=text.split(/\r?\n/);let section=null;const groups=[],rules=[];
+  const clash=/^proxy-groups\s*:/m.test(text)||/^rules\s*:/m.test(text);
+  let inG=false,inR=false;
+  lines.forEach((raw,i)=>{
+    const line=raw.trim();
+    if(clash){
+      if(/^proxy-groups\s*:/.test(line)){inG=true;inR=false;return}
+      if(/^rules\s*:/.test(line)){inR=true;inG=false;return}
+      if(/^[A-Za-z_-]+\s*:/.test(line)){inG=inR=false}
+      if(inG){const m=line.match(/name:\s*['"]?([^'"]+?)['"]?\s*$/);if(m)groups.push(m[1].trim())}
+      if(inR&&line.startsWith('- '))rules.push([i+1,line.slice(2).trim().replace(/^['"]|['"]$/g,'')]);
+    }else{
+      const m=line.match(/^\[(.+)\]$/);if(m){section=m[1].trim();return}
+      if(!line||/^[#;]/.test(line))return;
+      if(section==='Proxy Group'&&line.includes('='))groups.push(line.split('=')[0].trim());
+      if(section==='Rule'||section==='Remote Rule')rules.push([i+1,line]);
+    }
+  });
+  return{lines,groups,rules,clash};
+}
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+function check(){
+  const cfg=parse(document.getElementById('cfg').value);
+  const known=new Set([...cfg.groups,'DIRECT','REJECT','REJECT-DROP','PASS']);
+  const seen={};let out=[];
+  cfg.lines.forEach((raw,i)=>{
+    if(/[“”‘’]/.test(raw))out.push(`<span class="err">line ${i+1}: [error] 弯引号会让解析失败，换成直引号</span>`);
+    if(raw.includes('xn\u2013'))out.push(`<span class="err">line ${i+1}: [error] xn 后面是 en-dash，punycode 需要两个英文连字符 xn--</span>`);
+    if(/https?:\/\/(example\.com|your[-_]|placeholder)/i.test(raw))out.push(`<span class="warn">line ${i+1}: [warning] 占位符链接还没替换</span>`);
+  });
+  cfg.rules.forEach(([n,rule])=>{
+    const p=rule.split(',').map(s=>s.trim());const t=(p[0]||'').toUpperCase();
+    const key=rule.toLowerCase();
+    if(seen[key])out.push(`<span class="warn">line ${n}: [warning] 重复规则（首次出现在 line ${seen[key]}）</span>`);else seen[key]=n;
+    let policy=null;
+    if(t==='FINAL'||t==='MATCH')policy=p[1];
+    else if(p.length>=3){policy=p[p.length-1];if(policy.toLowerCase()==='no-resolve')policy=p[p.length-2]}
+    if(policy&&cfg.groups.length&&!known.has(policy))out.push(`<span class="err">line ${n}: [error] 规则指向不存在的策略组 ${esc(policy)}</span>`);
+  });
+  out.push(`${cfg.groups.length} 个策略组，${cfg.rules.length} 条规则`);
+  document.getElementById('out').innerHTML=out.join('\n')||'没发现问题';
+}
+function trace(){
+  const cfg=parse(document.getElementById('cfg').value);
+  const d=document.getElementById('domain').value.trim().toLowerCase();
+  if(!d){document.getElementById('out').textContent='先输入域名';return}
+  let out=[];
+  for(const[n,rule]of cfg.rules){
+    const p=rule.split(',').map(s=>s.trim());const t=(p[0]||'').toUpperCase();let hit=false;
+    if(t==='DOMAIN')hit=d===(p[1]||'').toLowerCase();
+    else if(t==='DOMAIN-SUFFIX'){const s=(p[1]||'').toLowerCase().replace(/^\./,'');hit=d===s||d.endsWith('.'+s)}
+    else if(t==='DOMAIN-KEYWORD')hit=d.includes((p[1]||'').toLowerCase());
+    else if(t==='FINAL'||t==='MATCH')hit=true;
+    out.push(hit?`<span class="hit">MATCH line ${n}: ${esc(rule)}</span>`:`  -   line ${n}: ${esc(rule)}`);
+    if(hit)break;
+  }
+  document.getElementById('out').innerHTML=out.join('\n')||'没有规则可追踪';
+}
+</script>
+</body>
+</html>
