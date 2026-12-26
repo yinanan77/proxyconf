@@ -1,0 +1,48 @@
+"""Command line interface: proxyconf check|convert <file>."""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .core import convert_rules, parse, trace_domain, validate
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="proxyconf",
+        description="Validate and convert Loon / Surge / Clash proxy configs.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p_check = sub.add_parser("check", help="validate a config file")
+    p_check.add_argument("file")
+    p_conv = sub.add_parser("convert", help="convert the rule list")
+    p_conv.add_argument("file")
+    p_conv.add_argument("--to", choices=["clash", "loon", "surge"], required=True)
+    p_trace = sub.add_parser("trace", help="trace routing for a domain")
+    p_trace.add_argument("file")
+    p_trace.add_argument("domain")
+    args = ap.parse_args(argv)
+
+    text = Path(args.file).read_text(encoding="utf-8", errors="replace")
+    cfg = parse(text)
+    if cfg.fmt == "unknown":
+        print("error: could not detect config format (Loon/Surge/Clash)", file=sys.stderr)
+        return 2
+    if args.cmd == "check":
+        issues = validate(cfg)
+        for issue in issues:
+            print(issue)
+        errors = sum(1 for i in issues if i.level == "error")
+        print(f"{cfg.fmt}: {len(cfg.groups)} groups, {len(cfg.rules)} rules, "
+              f"{errors} errors, {len(issues) - errors} warnings")
+        return 1 if errors else 0
+    if args.cmd == "trace":
+        for lineno, rule, hit in trace_domain(cfg, args.domain):
+            print(f"{'MATCH' if hit else '  -  '} line {lineno}: {rule}")
+        return 0
+    for line in convert_rules(cfg, args.to):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
