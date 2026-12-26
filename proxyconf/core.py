@@ -130,6 +130,8 @@ def validate(cfg: Config) -> list[Issue]:
     issues.extend(shadowed_rules(cfg))
     issues.extend(check_filters("\n".join(cfg.lines)))
     issues.extend(extra_checks(cfg, "\n".join(cfg.lines)))
+    issues.extend(dns_checks("\n".join(cfg.lines)))
+    issues.extend(subscription_hints("\n".join(cfg.lines)))
     return sorted(issues, key=lambda x: (x.line, x.level))
 
 
@@ -369,3 +371,49 @@ def test_node_filter(pattern: str, node_names: list[str]) -> list[str]:
     """Which node names a Remote Filter regex actually matches."""
     rx = re.compile(pattern)
     return [n for n in node_names if rx.search(n)]
+
+
+def dns_checks(text: str) -> list[Issue]:
+    issues: list[Issue] = []
+    for i, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        low = line.lower()
+        if low.startswith("dns-server") and "system" in low and "https://" not in low:
+            issues.append(Issue(i, "warning",
+                "dns-server uses system DNS only; queries may leak to local ISP"))
+        if "doh-server" in low or "dns-over-https" in low:
+            if "http://" in low:
+                issues.append(Issue(i, "error", "DoH server must be https://, not http://"))
+        if low.startswith("skip-proxy") and "localhost" not in low and "127.0.0.1" not in low:
+            issues.append(Issue(i, "warning",
+                "skip-proxy without localhost/127.0.0.1; local services may loop through proxy"))
+    return issues
+
+
+def subscription_hints(text: str) -> list[Issue]:
+    """Guess subscription format from URL parameters."""
+    issues: list[Issue] = []
+    for i, raw in enumerate(text.splitlines(), 1):
+        for url in re.findall(r"https?://[^\s,]+", raw):
+            if "token=" in url and "flag=" not in url and "target=" not in url:
+                issues.append(Issue(i, "warning",
+                    "subscription URL has token but no flag/target; "
+                    "add &flag=surge (Surge) or use the panel's app-specific link "
+                    "if nodes come up empty"))
+            if url.startswith("http://"):
+                issues.append(Issue(i, "warning",
+                    "subscription URL is plain http; nodes and token travel unencrypted"))
+    return issues
+
+
+def stats(cfg: Config, text: str) -> dict:
+    from collections import Counter
+    types = Counter(r.split(",")[0].strip().upper() for _n, r in cfg.rules)
+    return {
+        "format": cfg.fmt,
+        "groups": len(cfg.groups),
+        "rules": len(cfg.rules),
+        "rule_types": dict(types.most_common()),
+        "remote_sources": len(remote_rule_sources(text)),
+        "lines": len(cfg.lines),
+    }

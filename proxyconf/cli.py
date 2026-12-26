@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .core import (autofix, convert_rules, fetch_rules, match_domain_rule, parse,
-                   remote_rule_sources, resolve_chain, test_node_filter, trace_domain, validate)
+                   remote_rule_sources, resolve_chain, stats, test_node_filter, trace_domain, validate)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -21,6 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     p_trace = sub.add_parser("trace", help="trace routing for a domain")
     p_trace.add_argument("file")
     p_trace.add_argument("domain")
+    p_stats = sub.add_parser("stats", help="config statistics")
+    p_stats.add_argument("file")
     p_nodes = sub.add_parser("nodes", help="test a node-name filter regex")
     p_nodes.add_argument("pattern")
     p_nodes.add_argument("names", nargs="+", help="node names to test")
@@ -47,6 +49,10 @@ def main(argv: list[str] | None = None) -> int:
     if cfg.fmt == "unknown":
         print("error: could not detect config format (Loon/Surge/Clash)", file=sys.stderr)
         return 2
+    if args.cmd == "stats":
+        import json as _json
+        print(_json.dumps(stats(cfg, text), ensure_ascii=False, indent=2))
+        return 0
     if args.cmd == "check":
         issues = validate(cfg)
         for issue in issues:
