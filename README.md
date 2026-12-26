@@ -32,8 +32,9 @@ proxyconf convert my-loon.conf --to clash
 
 ## Roadmap
 
-- [ ] Remote rule list fetching for trace (DOMAIN-SET / RULE-SET)
-- [ ] Policy group chain resolution (group -> group -> node)
+- [x] Remote rule list fetching for trace (`trace --fetch-remote`, DOMAIN-SET / RULE-SET)
+- [x] Policy group chain resolution (group -> group -> node)
+- [x] Shadowed-rule and filter-regex detection
 - [ ] Web UI: paste a config, get a report
 
 ## License

@@ -47,3 +47,12 @@ def test_clash_parse_and_convert():
     assert cfg.groups == ["Proxy"]
     assert convert_rules(cfg, "loon")[-1] == "FINAL,Proxy"
     assert convert_rules(parse(LOON), "clash")[-1] == "- MATCH,Proxy"
+
+
+def test_remote_rule_sources_and_match():
+    from proxyconf.core import match_domain_rule, remote_rule_sources
+    text = "[Remote Rule]\nGoogle = https://example.com/g.list, policy=Proxy\n[Rule]\nRULE-SET,https://example.com/a.list,DIRECT\n"
+    src = remote_rule_sources(text)
+    assert src[0][2] == "Proxy" and src[1][2] == "DIRECT"
+    assert match_domain_rule("DOMAIN-SUFFIX,google.com", "gemini.google.com")
+    assert not match_domain_rule("DOMAIN,google.com", "gemini.google.com")

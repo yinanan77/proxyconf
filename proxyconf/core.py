@@ -252,3 +252,55 @@ def resolve_chain(cfg: Config, text: str, policy: str) -> list[str]:
         seen.add(nxt)
         cur = nxt
     return chain
+
+
+def remote_rule_sources(text: str) -> list[tuple[int, str, str]]:
+    """(line, url, policy) for [Remote Rule] entries and RULE-SET rules."""
+    out = []
+    section = None
+    for i, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        m = re.match(r"^\[(.+)\]$", line)
+        if m:
+            section = m.group(1).strip()
+            continue
+        if section == "Remote Rule" and "=" in line:
+            _name, rest = line.split("=", 1)
+            url = rest.split(",")[0].strip()
+            pm = re.search(r"policy\s*=\s*([^,]+)", rest)
+            if url.startswith(("http://", "https://", "file://")):
+                out.append((i, url, pm.group(1).strip() if pm else ""))
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 3 and parts[0].upper() in ("RULE-SET", "DOMAIN-SET"):
+            out.append((i, parts[1], parts[2]))
+    return out
+
+
+def fetch_rules(url: str, timeout: float = 10.0) -> list[str]:
+    """Fetch a remote rule list (http/https or file:// for local lists)."""
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "proxyconf"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        body = resp.read().decode("utf-8", "replace")
+    rules = []
+    for raw in body.splitlines():
+        line = raw.strip()
+        if line and not line.startswith(("#", ";", "//")):
+            rules.append(line)
+    return rules
+
+
+def match_domain_rule(rule: str, domain: str) -> bool:
+    parts = [p.strip() for p in rule.split(",")]
+    if len(parts) < 2:
+        return False
+    rtype, value = parts[0].upper(), parts[1].lower()
+    domain = domain.lower().rstrip(".")
+    if rtype == "DOMAIN":
+        return domain == value
+    if rtype == "DOMAIN-SUFFIX":
+        suffix = value.lstrip(".")
+        return domain == suffix or domain.endswith("." + suffix)
+    if rtype == "DOMAIN-KEYWORD":
+        return value in domain
+    return False

@@ -5,7 +5,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from .core import convert_rules, parse, resolve_chain, trace_domain, validate
+from .core import (convert_rules, fetch_rules, match_domain_rule, parse,
+                   remote_rule_sources, resolve_chain, trace_domain, validate)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -20,6 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     p_trace = sub.add_parser("trace", help="trace routing for a domain")
     p_trace.add_argument("file")
     p_trace.add_argument("domain")
+    p_trace.add_argument("--fetch-remote", action="store_true",
+                         help="also fetch remote rule lists and match against them")
     args = ap.parse_args(argv)
 
     text = Path(args.file).read_text(encoding="utf-8", errors="replace")
@@ -41,6 +44,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{'MATCH' if hit else '  -  '} line {lineno}: {rule}")
             if hit:
                 matched = rule
+        if args.fetch_remote:
+            for lineno, url, policy in remote_rule_sources(text):
+                try:
+                    rules = fetch_rules(url)
+                except Exception as exc:  # network errors are reported, not fatal
+                    print(f"remote line {lineno}: fetch failed ({exc}) {url}")
+                    continue
+                hits = [r for r in rules if match_domain_rule(r, args.domain)]
+                print(f"remote line {lineno}: {len(rules)} rules, policy={policy or '?'}"
+                      + (f", MATCH {hits[0]}" if hits else ", no match"))
         if matched:
             parts = [x.strip() for x in matched.split(",")]
             policy = parts[1] if parts[0].upper() in ("FINAL", "MATCH") else parts[-1]
