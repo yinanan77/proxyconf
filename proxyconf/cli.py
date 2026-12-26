@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .core import (autofix, convert_rules, fetch_rules, match_domain_rule, parse,
-                   remote_rule_sources, resolve_chain, trace_domain, validate)
+                   remote_rule_sources, resolve_chain, test_node_filter, trace_domain, validate)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -21,13 +21,22 @@ def main(argv: list[str] | None = None) -> int:
     p_trace = sub.add_parser("trace", help="trace routing for a domain")
     p_trace.add_argument("file")
     p_trace.add_argument("domain")
+    p_nodes = sub.add_parser("nodes", help="test a node-name filter regex")
+    p_nodes.add_argument("pattern")
+    p_nodes.add_argument("names", nargs="+", help="node names to test")
     p_fix = sub.add_parser("fix", help="auto-fix curly quotes and punycode en-dashes")
     p_fix.add_argument("file")
     p_trace.add_argument("--fetch-remote", action="store_true",
                          help="also fetch remote rule lists and match against them")
     args = ap.parse_args(argv)
 
-    text = Path(args.file).read_text(encoding="utf-8", errors="replace")
+    text = Path(args.file).read_text(encoding="utf-8", errors="replace") if hasattr(args, "file") else ""
+    if args.cmd == "nodes":
+        hits = test_node_filter(args.pattern, args.names)
+        for n in args.names:
+            print(("MATCH " if n in hits else "  -   ") + n)
+        print(f"{len(hits)}/{len(args.names)} matched")
+        return 0
     if args.cmd == "fix":
         fixed, fixes = autofix(text)
         for f in fixes:

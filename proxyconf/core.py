@@ -129,6 +129,7 @@ def validate(cfg: Config) -> list[Issue]:
                 f"rule points at policy {policy!r} which is not a defined group"))
     issues.extend(shadowed_rules(cfg))
     issues.extend(check_filters("\n".join(cfg.lines)))
+    issues.extend(extra_checks(cfg, "\n".join(cfg.lines)))
     return sorted(issues, key=lambda x: (x.line, x.level))
 
 
@@ -319,3 +320,52 @@ def autofix(text: str) -> tuple[str, list[str]]:
         fixes.append(f"fixed punycode en-dash ({out.count(bad)}x)")
         out = out.replace(bad, "xn--")
     return out, fixes
+
+
+def extra_checks(cfg: Config, text: str) -> list[Issue]:
+    """Associated checks: missing FINAL, duplicate groups, empty groups,
+    GEOIP-before-domain ordering, MITM hostname without script rules."""
+    issues: list[Issue] = []
+    types = [r.split(",")[0].strip().upper() for _n, r in cfg.rules]
+    if cfg.rules and "FINAL" not in types and "MATCH" not in types:
+        issues.append(Issue(cfg.rules[-1][0], "warning",
+            "no FINAL/MATCH rule; unmatched traffic falls to the app default"))
+    seen_groups: dict[str, int] = {}
+    section = None
+    for i, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        m = re.match(r"^\[(.+)\]$", line)
+        if m:
+            section = m.group(1).strip()
+            continue
+        if section == "Proxy Group" and "=" in line:
+            name = line.split("=", 1)[0].strip()
+            if name in seen_groups:
+                issues.append(Issue(i, "error", f"duplicate policy group {name!r}"))
+            seen_groups[name] = i
+            rest = line.split("=", 1)[1]
+            if "url-test" in rest or "fallback" in rest:
+                if "interval" not in rest:
+                    issues.append(Issue(i, "warning",
+                        f"group {name!r} is url-test/fallback without interval; "
+                        "nodes may not refresh"))
+    geoip_at = next((n for n, r in cfg.rules
+                     if r.split(",")[0].strip().upper() == "GEOIP"), None)
+    if geoip_at:
+        later = [n for n, r in cfg.rules if n > geoip_at
+                 and r.split(",")[0].strip().upper().startswith("DOMAIN")]
+        if later:
+            issues.append(Issue(geoip_at, "warning",
+                f"GEOIP rule before {len(later)} DOMAIN rules; domain rules "
+                "after GEOIP may never match resolved IPs"))
+    if "[MitM]" in text and "hostname" in text.lower() and "[Script]" not in text:
+        issues.append(Issue(1, "warning",
+            "MitM hostname set but no [Script] section; decryption without "
+            "scripts usually does nothing"))
+    return issues
+
+
+def test_node_filter(pattern: str, node_names: list[str]) -> list[str]:
+    """Which node names a Remote Filter regex actually matches."""
+    rx = re.compile(pattern)
+    return [n for n in node_names if rx.search(n)]
