@@ -1,4 +1,8 @@
-"""Command line interface: proxyconf check|convert <file>."""
+"""Command line interface.
+
+proxyconf check|trace|fix|convert|explain|stats|diff|nodes ...
+Run `proxyconf --help` or `proxyconf <command> --help` for details.
+"""
 from __future__ import annotations
 
 import argparse

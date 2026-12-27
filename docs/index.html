@@ -23,7 +23,7 @@ pre{background:#111;color:#eee;padding:1rem;overflow:auto;border-radius:8px;whit
 <button onclick="trace()">追踪域名</button>
 </div>
 <pre id="out">结果会显示在这里</pre>
-<p><a href="https://github.com/yinanan77/proxyconf">GitHub 仓库</a> · 命令行版：<code>pip install proxyconf</code></p>
+<p><a href="https://github.com/yinanan77/proxyconf">GitHub 仓库</a> · 命令行版：<code>pip install git+https://github.com/yinanan77/proxyconf.git</code></p>
 <script>
 function parse(text){
   const lines=text.split(/\r?\n/);let section=null;const groups=[],rules=[];
