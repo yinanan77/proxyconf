@@ -94,3 +94,5 @@ pip install git+https://github.com/yinanan77/proxyconf.git
 常用命令：`check` 体检、`trace 配置 域名` 追踪路由、`fix` 自动修弯引号和
 `xn–`、`convert --to clash` 转规则、`explain "规则"` 中文解释一条规则、
 `stats` 统计、`diff 旧 新` 对比两份配置、`nodes "正则" 节点名...` 测节点筛选。
+
+感谢 [LINUX DO](https://linux.do) 社区的支持与反馈。
